@@ -31,8 +31,8 @@ jobs:
           path: .card-cache
           key: pokedex-public-cards-${{ github.run_id }}
           restore-keys: pokedex-public-cards-
-      - name: Test the publishing and browser update policy
-        run: node --test test-published-cards.mjs
+      - name: Test loadouts, publishing and browser updates
+        run: node --test test-*.mjs
       - name: Refresh PlakoroDB and public OG Drive cards
         env:
           GITHUB_TOKEN: ${{ github.token }}
