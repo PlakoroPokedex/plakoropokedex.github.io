@@ -14,10 +14,16 @@ The job builds `_site/` with complete card snapshots, original local PNG files, 
 
 Visitors receive the latest published cards with the page. The app also checks the published index when opened and while in use, and keeps its original source checks as a fallback. Older device caches, pending downloads, or fallback feeds cannot replace newer card snapshots. Updates are installed as complete snapshots and saved for offline use when browser storage is available. Android and portable HTML retain their existing source updaters.
 
-Run `node --test test-published-cards.mjs` to verify the publishing and browser update policy. In GitHub, **Actions → Refresh cards and publish Pokédex → Run workflow** requests an immediate website refresh. Failed runs leave the previous deployment available.
+Run `node --test test-*.mjs` to verify evolution eligibility, League validation, HP carryover, publishing and browser updates. In GitHub, **Actions → Refresh cards and publish Pokédex → Run workflow** requests an immediate website refresh. Failed runs leave the previous deployment available.
 
 Loadouts and collections are saved on each device under the website's origin, not to GitHub. A new website address has separate browser storage from the former ChatGPT site.
 
 ## Attribution
 
 2026 translations and artwork: [Jollto/PlakoroDB](https://github.com/Jollto/PlakoroDB), CC BY-NC 4.0; see `PlakoroDB-LICENSE.txt`. Chronicle and Custom cards come from the owner's shared Drive database. This is an unofficial fan companion; Pokémon and Plakoro belong to their respective rights holders.
+
+## Evolution loadouts
+
+Evolution Pokémon can only be selected in an evolution stage unlocked by a selected Evolve card on the preceding Pokémon. This applies to individual loadouts and each League party member. Evolve on an evolution unlocks the next stage; Devolve keeps the existing three-branch setup. Targets come from the live Plakoro card data, including older cached card text. Other Pokémon remain eligible as starters.
+
+Removing Evolve locks the stages below it without deleting their saved Pokémon, moves or HP. Re-selecting Evolve restores eligible stages. Older invalid base selections remain saved and show instructions to start with the preceding Pokémon; they cannot start a League match. HP still carries over unchanged between unlocked stages.

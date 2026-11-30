@@ -37,7 +37,7 @@ window.League=(()=>{
  function partyErrors(all){
   const issues=[];
   state().party.forEach((p,i)=>{
-   if(!all.some(c=>c.id===p.stages[0].pokemon))issues.push('Party member '+(i+1)+' needs a Pokémon.');
+   const mon=all.find(c=>c.id===p.stages[0].pokemon);if(!mon)issues.push('Party member '+(i+1)+' needs a Pokémon.');else if(!Loadouts.allows(mon,all,0,p))issues.push('Party member '+(i+1)+': '+Loadouts.selectionReason(mon,all,0,p));
   });
   return issues;
  }
@@ -47,8 +47,7 @@ window.League=(()=>{
    return req.indices.flatMap(j=>{
     const t=p.stages[j],mon=all.find(c=>c.id===t.pokemon),valid=mon?Loadouts.movesFor(mon,all,t.edition,true):[];
     if(!mon||t.moves.length!==4||!t.moves.every(id=>valid.some(m=>m.id===id)))return ['Party member '+(i+1)+(j?' evolution':'')+' needs a Pokémon and four available moves.'];
-    const targets=j?Loadouts.targets(t.parent,all,p):[];
-    return targets.length&&!targets.some(v=>v===mon.id||String(v).toLowerCase()===Loadouts.species(mon))?['Party member '+(i+1)+' has an evolution that does not match its Evolve card.']:[];
+    return !Loadouts.allows(mon,all,j,p)?['Party member '+(i+1)+': '+Loadouts.selectionReason(mon,all,j,p)]:[];
    });
   });
  }
@@ -134,9 +133,9 @@ document.addEventListener('click',e=>{
  try{
   const i=Number(b.dataset.member),s=League.state();
   switch(b.dataset.league){
-   case 'pokemon': persist();League.selectMember(i);Loadouts.slot().stage=0;Loadouts.save();leagueSync();showDialog('Choose party member '+(i+1),`<p>Choose this member’s base Pokémon. Its evolution loadouts are configured with Evolve.</p><div class="stage-pokemon-list">${pokemon.filter(p=>Loadouts.state.chronicle||p.year!==1997).map(p=>`<button data-league="set-pokemon" data-pokemon="${esc(p.id)}">${esc(p.name)} · ${p.year} ${p.year===1997?p.edition:''}</button>`).join('')}</div>`);break;
-   case 'set-pokemon':{const p=byId(b.dataset.pokemon);if(!p)throw Error('Choose an available Pokémon.');if(loadout.pokemon===p.id){modal.close();render();break;}if(loadout.pokemon&&loadout.pokemon!==p.id){showDialog('Replace party member?',`<p>Replace ${esc(leagueName(s.member))} with ${esc(p.name)}? This member’s moves and evolution stages will be cleared; its dice are kept.</p><button data-league="confirm-pokemon" data-pokemon="${esc(p.id)}">Use ${esc(p.name)}</button>`);break;}loadout=Loadouts.replace({pokemon:p.id,moves:loadout.pokemon===p.id?loadout.moves:[],hp:p.hp,edition:p.edition||'OG'});refreshPokemon();modal.close();render();break;}
-   case 'confirm-pokemon':{const p=byId(b.dataset.pokemon);if(!p)throw Error('Choose an available Pokémon.');loadout=Loadouts.replace({pokemon:p.id,moves:[],hp:p.hp,edition:p.edition||'OG'});refreshPokemon();modal.close();render();break;}
+   case 'pokemon': persist();League.selectMember(i);Loadouts.slot().stage=0;Loadouts.save();leagueSync();showDialog('Choose party member '+(i+1),`<p>Choose this member’s base Pokémon. Its evolution loadouts are configured with Evolve.</p><div class="stage-pokemon-list">${pokemon.filter(p=>(Loadouts.state.chronicle||p.year!==1997)&&stageAllows(p,0)).map(p=>`<button data-league="set-pokemon" data-pokemon="${esc(p.id)}">${esc(p.name)} · ${p.year} ${p.year===1997?p.edition:''}</button>`).join('')}</div>`);break;
+   case 'set-pokemon':{const p=byId(b.dataset.pokemon);Loadouts.assertAllowed(p,allCards(),0);if(loadout.pokemon===p.id){modal.close();render();break;}if(loadout.pokemon&&loadout.pokemon!==p.id){showDialog('Replace party member?',`<p>Replace ${esc(leagueName(s.member))} with ${esc(p.name)}? This member’s moves and evolution stages will be cleared; its dice are kept.</p><button data-league="confirm-pokemon" data-pokemon="${esc(p.id)}">Use ${esc(p.name)}</button>`);break;}loadout=Loadouts.replace({pokemon:p.id,moves:loadout.pokemon===p.id?loadout.moves:[],hp:p.hp,edition:p.edition||'OG'},allCards());refreshPokemon();modal.close();render();break;}
+   case 'confirm-pokemon':{const p=byId(b.dataset.pokemon);Loadouts.assertAllowed(p,allCards(),0);loadout=Loadouts.replace({pokemon:p.id,moves:[],hp:p.hp,edition:p.edition||'OG'},allCards());refreshPokemon();modal.close();render();break;}
    case 'dice':persist();League.selectMember(i);leagueSync();setRoute('league/dice');break;
    case 'copy-dice':League.copyDice(s.member,EnecoroCollection.state.dice);renderLeagueDice();toast('Three dice copied into this party member.');break;
    case 'private':if(s.phase==='party')League.chooseTeam(allCards());leaguePrivate=true;renderLeague();break;

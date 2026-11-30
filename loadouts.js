@@ -15,8 +15,8 @@ window.Loadouts=(()=>{
  function setFormat(format){if(!['single','league'].includes(format))throw Error('Choose a format.');const s=savedSlot();if(format==='league'&&!s.league){s.league=normalizeLeague({party:[s],onlyOwned:window.EnecoroCollection?.state.onlyOwned});}s.format=format;save();return current();}
  // HP follows the currently played Pokémon across evolution/devolution. Older
  // saves may have no tracked HP yet, so carry the outgoing card's displayed HP.
- function stage(i,baseHp){if(!Number.isInteger(i)||i<0||i>=slot().stages.length)throw Error('Choose a loadout stage.');const value=Number.isFinite(current().hp)?current().hp:Number.isFinite(baseHp)?Math.max(0,baseHp):null;slot().stage=i;current().hp=value;save();return current();}
- function replace(value){const parent=current().parent,hp=slot().stage===0?value.hp:current().hp;slot().stages[slot().stage]={...blank(parent),...value,hp,parent};if(slot().stage===0)slot().stages=slot().stages.slice(0,1);save();return current();}
+ function stage(i,baseHp,all){if(!Number.isInteger(i)||i<0||i>=slot().stages.length)throw Error('Choose a loadout stage.');if(i&&!requirements(all).indices.includes(i))throw Error('Select Evolve on the preceding Pokémon to unlock this stage.');const value=Number.isFinite(current().hp)?current().hp:Number.isFinite(baseHp)?Math.max(0,baseHp):null;slot().stage=i;current().hp=value;save();return current();}
+ function replace(value,all){assertAllowed(all.find(p=>p.id===value.pokemon),all);const parent=current().parent,hp=slot().stage===0?value.hp:current().hp;slot().stages[slot().stage]={...blank(parent),...value,hp,parent};if(slot().stage===0)slot().stages=slot().stages.slice(0,1);save();return current();}
  function hp(delta,max){const x=current();x.hp=Math.max(0,Math.min(9999,(Number.isFinite(x.hp)?x.hp:Number(max)||0)+delta));save();return x.hp;}
  function species(p){return (p.species||p.name||'').toLowerCase().trim().replace(/^(?:(?:dx|strong|legendary|surfing)\s+)+/,'').trim();}
  function surfing(p){return p.form==='surfing'||/^(?:(?:dx|strong|legendary)\s+)*surfing\s+pikachu$/i.test(String(p.name||'').trim());}
@@ -37,19 +37,55 @@ window.Loadouts=(()=>{
  const isEvolve=m=>m?.action==='evolve'||/^evolve(?:\s|$)/i.test(m?.name||'');
  const isDevolve=m=>m?.action==='devolve'||/^devolve(?:\s|$)/i.test(m?.name||'');
  function selected(index,all,s=slot()){const t=s.stages[index],p=all.find(p=>p.id===t?.pokemon);return p?movesFor(p,all,t.edition,true).filter(m=>t.moves.includes(m.id)):[];}
- function targets(index,all,s=slot()){const t=s.stages[index],p=all.find(p=>p.id===t?.pokemon);return p?[...new Set([...(p.evolvesTo||[]),...selected(index,all,s).filter(isEvolve).flatMap(m=>m.evolutionTargets||[])])]:[];}
+ // Follow the Plakoro cards, not the wider Pokémon evolution tree: Gengar,
+ // Metagross, etc. remain starters unless an Evolve card names them as a target.
+ function cardTargets(p,moves){
+  const out=[...(p.evolvesTo||[])];
+  for(const m of moves.filter(isEvolve)){
+   out.push(...(m.evolutionTargets||[]));
+   // Older cached imports may lack targets. The current Ivysaur OG card also
+   // spells "evolves" as "evovles"; accept that spelling without changing art.
+   const text=m.effect||m.battle?.fields?.move_text_0||'';
+   const match=/\b(?:evolves?|evovles?)\s+(?:it\s+|this pok[eé]mon\s+)?into\s+(.+?)(?:[.!?;\n]|$)/i.exec(text);
+   if(match)out.push(...match[1].split(/,|\bor\b|\band\b/i));
+  }
+  return [...new Set(out.filter(t=>typeof t==='string').map(t=>t.trim().toLowerCase()).filter(t=>t&&!/^its?\s+(?:maximum\s+)?hp\b/i.test(t)))];
+ }
+ function matches(p,targets,all){return targets.some(t=>t===p.id.toLowerCase()||species(all.find(c=>c.id.toLowerCase()===t)||{name:t})===species(p));}
+ const evolutionGraphs=new WeakMap();
+ function predecessors(p,all){
+  let graph=evolutionGraphs.get(all);
+  if(!graph){graph=[];for(const owner of all){const targets=cardTargets(owner,owner.ownMoves||owner.moves||[]);if(targets.length)graph.push({owner,targets});}evolutionGraphs.set(all,graph);}
+  return [...new Set(graph.filter(x=>matches(p,x.targets,all)).map(x=>species(x.owner)))];
+ }
+ function targets(index,all,s=slot()){const t=s.stages[index],p=all.find(p=>p.id===t?.pokemon),moves=selected(index,all,s).filter(isEvolve);return p&&moves.length?cardTargets(p,moves):[];}
+ // Validate the entire parent chain, including when opening an older save.
+ function fits(p,all,index,s){
+  if(!p)return false;if(index===0)return !predecessors(p,all).length;
+  const parent=s.stages[index]?.parent;
+  if(!Number.isInteger(parent)||parent<0||parent>=index)return false;
+  const previous=all.find(c=>c.id===s.stages[parent]?.pokemon);
+  return fits(previous,all,parent,s)&&matches(p,targets(parent,all,s),all);
+ }
+ function allows(p,all,index=slot().stage,s=slot()){return fits(p,all,index,s)&&(index===0||requirements(all,s).indices.includes(index));}
+ function selectionReason(p,all,index=slot().stage,s=slot()){
+  if(!p)return 'Choose an available Pokémon.';
+  if(index===0){const names=predecessors(p,all).map(name=>all.find(c=>species(c)===name)?.species||all.find(c=>species(c)===name)?.name||name);if(names.length)return p.name+' requires Evolve on '+names.join(' or ')+'. Choose the preceding Pokémon first, then select Evolve and set up its evolution loadout.';}
+  return 'Select Evolve on the preceding Pokémon, then choose the evolution named on that card.';
+ }
+ function assertAllowed(p,all,index=slot().stage,s=slot()){if(!allows(p,all,index,s))throw Error(selectionReason(p,all,index,s));}
  function requirements(all,s=slot()){
   const indices=[],children={};let changed=false,devo=false;
   function visit(index){
-   indices.push(index);if(!selected(index,all,s).some(isEvolve))return;
+   indices.push(index);const p=all.find(p=>p.id===s.stages[index]?.pokemon);if(!fits(p,all,index,s)||!selected(index,all,s).some(isEvolve))return;
    const existing=s.stages.map((t,i)=>({t,i})).filter(x=>x.i>index&&x.t.parent===index).map(x=>x.i);
-   const branching=existing.some(i=>selected(i,all,s).some(isDevolve));devo||=branching;
+   const branching=existing.some(i=>fits(all.find(p=>p.id===s.stages[i].pokemon),all,i,s)&&selected(i,all,s).some(isDevolve));devo||=branching;
    const count=branching?3:1;
-   while(existing.length<count){existing.push(s.stages.length);s.stages.push(blank(index));changed=true;}
+   while(existing.length<count&&s.stages.length<256){existing.push(s.stages.length);s.stages.push(blank(index));changed=true;}
    children[index]=existing.slice(0,count);for(const child of children[index])visit(child);
   }
   visit(0);if(changed)save();
   return {evo:indices.length>1,devo,count:indices.length,indices,children};
  }
- return {state,blank,blankDie,normalizeLeague,savedSlot,isLeague,setFormat,slot,current,save,select,stage,replace,hp,species,surfing,movesFor,useOriginals,isEvolve,isDevolve,selected,targets,requirements,storage:()=>storage};
+ return {state,blank,blankDie,normalizeLeague,savedSlot,isLeague,setFormat,slot,current,save,select,stage,replace,hp,species,surfing,movesFor,useOriginals,isEvolve,isDevolve,selected,targets,predecessors,allows,selectionReason,assertAllowed,requirements,storage:()=>storage};
 })();
