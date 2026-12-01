@@ -14,35 +14,14 @@ const PNG=Buffer.from([137,80,78,71,13,10,26,10]);
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function safeAsset(name){if(typeof name!=='string'||! /^(cards|chronicle-cards|rule-assets)\/[A-Za-z0-9_.-]+\.png$/.test(name))throw Error('Unexpected published image path.');return name;}
 export function images(data){const out=[];function visit(v){if(!v||typeof v!=='object')return;if(typeof v.image==='string')out.push(v);for(const [key,value]of Object.entries(v))if(key!=='image')visit(value);}visit(data);return out;}
-// Local Card Creator stand-in for the 2026 Ivysaur character card.
-const ivysaurMoveArt = new Map([
- ['ESW01-005', '291ec0a19907192f1aa04dcf263cd95231f8982b'],
- ['ESW01-006', 'ee805ef5a1672c2d188fbe7c3b2349d65400b0e2'],
- ['ESW01-007', 'e072486ae0c54de0f8deb4706b6867c42347f03c'],
- ['ESW01-008', '4f90cdb44dcc06536dc2391773df8a130753ad01'],
-]);
-const ivysaurArtPath='database/cards/characards/interim/ESC01-002_ivysaur.png';
-function includeIvysaurArt(listing){
- if(!listing.truncated && Array.isArray(listing.tree) && !listing.tree.some(entry=>
-   entry.type==='blob' && /^database\/cards\/characards\/(?:[^/]+\/)*ESC01-002(?:_[^/]+)?\.png$/.test(entry.path))){
-  listing.tree.push({type:'blob',path:ivysaurArtPath,sha:'f55562a81e5f549f90681e1f11ce44261764fcd0'});
- }
- if(!listing.truncated && Array.isArray(listing.tree)){
-  for(const [code,sha] of ivysaurMoveArt){
-   if(!listing.tree.some(entry=>entry.type==='blob' && entry.path.startsWith('database/cards/wazacards/') && entry.path.endsWith('/'+code+'.png'))){
-    listing.tree.push({type:'blob',path:'database/cards/wazacards/interim/'+code+'.png',sha});
-   }
-  }
- }
- return listing;
+// Only publish this evolution set when all five PNGs exist in PlakoroDB.
+function availableIvysaurSet(listing){
+ const codes=new Set(['ESC01-002','ESW01-005','ESW01-006','ESW01-007','ESW01-008']);
+ const codeOf=entry=>entry.type==='blob' && entry.path.match(/^database\/cards\/(?:chara|waza)cards\/(?:[^/]+\/)*((?:ESC|ESW)01-\d+)(?:_[^/]*)?\.png$/)?.[1];
+ const found=new Set(listing.tree.map(codeOf));
+ if([...codes].some(code=>!found.has(code)))listing.tree=listing.tree.filter(entry=>!codes.has(codeOf(entry)));
 }
 export async function request(url,kind='json'){
- if(kind==='bytes' && url.endsWith('/'+ivysaurArtPath))return fs.readFile(new URL('./ESC01-002_ivysaur.png',import.meta.url));
- if(kind==='bytes'){
-  const match=/\/database\/cards\/wazacards\/interim\/(ESW01-00[5-8])\.png$/.exec(url);
-  if(match){const code=match[1];return fs.readFile(new URL('./'+code+'.png',import.meta.url));}
- }
-
  for(let attempt=0;attempt<3;attempt++){
   try{
    const headers={};if(url.startsWith('https://api.github.com/repos/Jollto/PlakoroDB/')&&process.env.GITHUB_TOKEN)headers.Authorization='Bearer '+process.env.GITHUB_TOKEN;
@@ -61,9 +40,8 @@ function parser(source){const context={window:{},CardCache:{create:()=>({})}};vm
 export async function refreshModern(previous,out,cache,parse){
  const api='https://api.github.com/repos/Jollto/PlakoroDB/';
  const head=await request(api+'commits/main');if(!/^[a-f0-9]{40}$/.test(head.sha))throw Error('Invalid PlakoroDB revision.');
- if(head.sha===previous.revision&&previous.pokemon.some(card=>card.code==='ESC01-002'))return {...previous,sourceUpdatedAt:head.commit.committer.date};
  const result=await request(api+'git/trees/'+head.sha+'?recursive=1');if(result.truncated||!Array.isArray(result.tree))throw Error('Incomplete PlakoroDB listing.');
- includeIvysaurArt(result);
+ availableIvysaurSet(result);
  const tree=result.tree.filter(f=>f.type==='blob');
  const raw=file=>'https://raw.githubusercontent.com/Jollto/PlakoroDB/'+head.sha+'/'+file.split('/').map(encodeURIComponent).join('/');
  const pending=[],pokemon=parse.parseCharacters(await request(raw('database/text/characards.md'),'text'),tree,pending);
@@ -120,6 +98,9 @@ export async function build(root=ROOT,out=path.join(root,'_site')){
    if(Date.parse(published.publishedAt||published.checkedAt||published.snapshotDate)>Date.parse(previous[kind].publishedAt||previous[kind].checkedAt||previous[kind].snapshotDate))previous[kind]=published;
   }
  }catch(e){if(e.status!==404&&(!saved.plakoro||!saved.chronicle))throw Error('Cannot recover the last published cards; keeping the live website unchanged. '+e.message);console.log('Using the saved build snapshot ('+e.message+').');}
+ const interimArt=new Set(["291ec0a19907192f1aa04dcf263cd95231f8982b","ee805ef5a1672c2d188fbe7c3b2349d65400b0e2","e072486ae0c54de0f8deb4706b6867c42347f03c","4f90cdb44dcc06536dc2391773df8a130753ad01","f55562a81e5f549f90681e1f11ce44261764fcd0"]);
+ previous.plakoro.pokemon=previous.plakoro.pokemon.filter(p=>!interimArt.has(p.imageSha)&&!p.moves.some(m=>interimArt.has(m.imageSha)));
+ previous.plakoro.moves=(previous.plakoro.moves||[]).filter(m=>!interimArt.has(m.imageSha));
  const parse=parser(await fs.readFile(path.join(root,'sync.js'),'utf8'));
  const results=await Promise.allSettled([refreshModern(previous.plakoro,out,cache,parse),refreshChronicle(previous.chronicle,out,cache)]);
  const checkedAt=new Date().toISOString(),manifest={version:1,checkedAt,cadenceMinutes:30,sources:{}};
