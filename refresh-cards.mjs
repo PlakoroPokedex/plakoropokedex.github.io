@@ -128,6 +128,12 @@ export async function build(root=ROOT,out=path.join(root,'_site')){
   if(!success)console.warn(kind+' refresh kept its previous snapshot: '+result.reason.message);
   parse.validate(kind==='plakoro'?data:previous.plakoro);
   if(kind==='chronicle'&&(data.source!==SOURCE||!data.complete||!Array.isArray(data.pokemon)||!Array.isArray(data.moves)))throw Error('Invalid Chronicle snapshot.');
+  if(kind==='plakoro'){
+   for(const card of [...data.pokemon.flatMap(p=>p.moves),...(data.moves||[])])if(card.type==='Evolution' && /Evokoro/i.test(card.effect)){
+    card.evokoroFaces=['evolution','evolution','evolution','evolution','fail','fail'];
+    if(!card.effect.includes('4 Evolution faces'))card.effect+=' The Evolution Die has 4 Evolution faces and 2 Fail faces.';
+   }
+  }
   data.publishedAt=checkedAt;if(success)data.lastSuccessfulCheck=checkedAt;
   const assets=new Map(images(data).map(c=>[safeAsset(c.image),c]));
   await mapLimit([...assets.keys()],4,async relative=>{
