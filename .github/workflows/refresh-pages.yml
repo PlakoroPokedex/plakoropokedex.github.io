@@ -11,16 +11,15 @@ concurrency:
   group: pokedex-pages
   cancel-in-progress: false
 jobs:
-  publish:
+  build:
+    outputs:
+      publish: ${{ steps.current.outputs.publish }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: write
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -62,8 +61,22 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         if: steps.current.outputs.publish == 'true'
         with:
+          name: pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: _site
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Publish the complete website
-        if: steps.current.outputs.publish == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: pages-${{ github.run_id }}-${{ github.run_attempt }}
