@@ -27,3 +27,7 @@ Loadouts and collections are saved on each device under the website's origin, no
 Evolution Pokémon can only be selected in an evolution stage unlocked by a selected Evolve card on the preceding Pokémon. This applies to individual loadouts and each League party member. Evolve on an evolution unlocks the next stage; Devolve keeps the existing three-branch setup. Targets come from the live Plakoro card data, including older cached card text. Other Pokémon remain eligible as starters.
 
 Removing Evolve locks the stages below it without deleting their saved Pokémon, moves or HP. Re-selecting Evolve restores eligible stages. Older invalid base selections remain saved and show instructions to start with the preceding Pokémon; they cannot start a League match. HP still carries over unchanged between unlocked stages.
+
+## PlakoroDB product folders and unfinished uploads
+
+The importer supports character PNGs in both the original flat folder and product subfolders. Text-only cards wait for their original PNGs, while ready updates continue to publish and previous complete cards are preserved. Original move PNGs can publish before their owner’s character PNG, and remain available to matching Chronicle Pokémon through the existing cross-year move rules. Missing or ambiguous metadata and unmapped images still fail validation.

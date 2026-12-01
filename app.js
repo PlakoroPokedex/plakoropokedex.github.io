@@ -1,7 +1,7 @@
 'use strict';
 const partNames={G:'Grass',R:'Fire',W:'Water',L:'Electric',P:'Psychic',F:'Fighting',D:'Darkness',M:'Metal',Y:'Flying',C:'Normal',N:'Dragon'};
 let database=window.PLAKORO_DATA, pokemon=[];
-const allCards=()=>{window.CHRONICLE_DATA=ChronicleOG.catalogue(window.CHRONICLE_DATA);const extras=window.CHRONICLE_DATA.moves||[];return [...database.pokemon.map(p=>({...p,year:2026,ownMoves:p.moves.map(m=>({...m,year:2026}))})),...window.CHRONICLE_DATA.pokemon.map(p=>({...p,year:p.year||1997,ownMoves:(p.ownMoves||p.moves||[]).map(m=>({...m,year:m.year||p.year||1997}))}))].map(p=>({...p,ownMoves:[...p.ownMoves,...extras.filter(m=>Loadouts.species({name:m.owner,species:m.species})===Loadouts.species(p))]}));};
+const allCards=()=>{window.CHRONICLE_DATA=ChronicleOG.catalogue(window.CHRONICLE_DATA);const extras=[...(database.moves||[]).map(m=>({...m,year:2026})),...(window.CHRONICLE_DATA.moves||[])];return [...database.pokemon.map(p=>({...p,year:2026,ownMoves:p.moves.map(m=>({...m,year:2026}))})),...window.CHRONICLE_DATA.pokemon.map(p=>({...p,year:p.year||1997,ownMoves:(p.ownMoves||p.moves||[]).map(m=>({...m,year:m.year||p.year||1997}))}))].map(p=>({...p,ownMoves:[...p.ownMoves,...extras.filter(m=>Loadouts.species({name:m.owner,species:m.species})===Loadouts.species(p))]}));};
 function refreshPokemon(){const all=allCards();Loadouts.useOriginals();pokemon=all.map(p=>({...p,edition:'OG',moves:Loadouts.movesFor(p,all,'OG',Loadouts.state.chronicle)}));}
 const app=document.getElementById('app'), modal=document.getElementById('card-dialog');
 const byId=id=>pokemon.find(p=>p.id===id);

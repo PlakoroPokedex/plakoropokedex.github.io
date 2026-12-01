@@ -37,21 +37,21 @@ export async function refreshModern(previous,out,cache,parse){
  const result=await request(api+'git/trees/'+head.sha+'?recursive=1');if(result.truncated||!Array.isArray(result.tree))throw Error('Incomplete PlakoroDB listing.');
  const tree=result.tree.filter(f=>f.type==='blob');
  const raw=file=>'https://raw.githubusercontent.com/Jollto/PlakoroDB/'+head.sha+'/'+file.split('/').map(encodeURIComponent).join('/');
- const pokemon=parse.parseCharacters(await request(raw('database/text/characards.md'),'text'),tree);
+ const pending=[],pokemon=parse.parseCharacters(await request(raw('database/text/characards.md'),'text'),tree,pending);
  const moveFiles=tree.filter(f=>/^database\/text\/wazacards\/.*\.md$/.test(f.path));
  const texts=await mapLimit(moveFiles,4,f=>request(raw(f.path),'text'));
- for(const p of pokemon)for(const text of texts){const blocks=text.split(/^#### /m).slice(1).filter(b=>new RegExp('^\\|\\s*Pokémon\\s*\\|\\s*'+p.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*\\|','m').test(b));if(blocks.length)p.moves.push(...parse.parseMoves(blocks.map(b=>'#### '+b).join('\n'),p,tree));}
- const next=parse.validate({source:previous.source,revision:head.sha,sourceUpdatedAt:head.commit.committer.date,snapshotDate:head.commit.committer.date.slice(0,10),pokemon});
- const used=new Set(pokemon.flatMap(p=>p.moves.map(m=>m.image)));
+ const moves=parse.parseMoveCatalogue(texts,pokemon,tree,pending);
+ const next={source:previous.source,revision:head.sha,sourceUpdatedAt:head.commit.committer.date,snapshotDate:head.commit.committer.date.slice(0,10),pokemon,moves};parse.validate(parse.keepPending(next,previous,pending));
+ const used=new Set([...pokemon.flatMap(p=>p.moves),...moves].map(m=>m.image));
  if(tree.some(f=>/^database\/cards\/wazacards\/.*\.png$/.test(f.path)&&!used.has(f.path)))throw Error('PlakoroDB contains unmapped move images.');
- await mapLimit(pokemon.flatMap(p=>[p,...p.moves]),4,async card=>{
+ await mapLimit([...pokemon.flatMap(p=>[p,...p.moves]),...moves],4,async card=>{
   const relative='cards/'+card.imageSha+'.png',cached=path.join(cache,relative);let bytes;
   try{bytes=await fs.readFile(cached);}catch{bytes=await request(raw(card.image),'bytes');}
   const sha=createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0')).update(bytes).digest('hex');
   if(sha!==card.imageSha)throw Error('PlakoroDB image failed integrity verification.');
   await write(cached,bytes);await write(path.join(out,relative),bytes);card.image=relative;
  });
- return next;
+ return parse.keepPending(next,previous,pending);
 }
 
 export async function refreshChronicle(previous,out,cache){
