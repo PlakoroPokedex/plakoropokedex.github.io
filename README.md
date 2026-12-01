@@ -31,3 +31,7 @@ Removing Evolve locks the stages below it without deleting their saved Pokémon,
 ## PlakoroDB product folders and unfinished uploads
 
 The importer supports character PNGs in both the original flat folder and product subfolders. Text-only cards wait for their original PNGs, while ready updates continue to publish and previous complete cards are preserved. Original move PNGs can publish before their owner’s character PNG, and remain available to matching Chronicle Pokémon through the existing cross-year move rules. Missing or ambiguous metadata and unmapped images still fail validation.
+
+## Chronicle named exports
+
+The Drive importer supports both `OGC`/`OGW` exports and named pairs such as `OG_49-10_Charmeleon_Evolve.png` and `.koro`. Named exports use the Pokemon or Moves folder to identify the card kind. Metadata matching stays within the same year, product and OG edition. Full filenames distinguish subgroup and DX variants, while newer character exports keep the existing Pokemon IDs and replace older images. Printed owners determine move sharing, and named evolution instructions supply the next loadout target. Only original uploaded PNGs are published.

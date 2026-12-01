@@ -2,9 +2,25 @@ import {ROOT_ID,SOURCE,listCatalogue,mapLimit,sha256} from './public-drive.mjs';
 const TYPES=['Grass','Fire','Water','Electric','Psychic','Fighting','Darkness','Metal','Dragon','Flying','Normal'];
 const ENERGY={grass:'G',fire:'R',water:'W',electric:'L',psychic:'P',fighting:'F',dark:'D',steel:'M',dragon:'N',flying:'Y',normal:'C'};
 const slug=s=>String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-const species=s=>String(s).replace(/^DX\s+/i,'').replace(/^(Strong|Legendary|Surfing)\s+/i,'').trim();
+const species=s=>String(s).replace(/^DX\s+/i,'').replace(/^(Strong|Legendary|Surfing)\s+/i,'').replace(/\s*\((?:DX|CoroCoro\s+promo)\)\s*$/i,'').trim();
 const decoder=new TextDecoder();
 const pngSignature=[137,80,78,71,13,10,26,10];
+// Older uploads encode C/W in the filename. New exports use an exact named
+// PNG/.koro pair and put the card kind in the Pokemon or Moves folder.
+export function cardIdentity(file){
+ const stem=file.name.replace(/\.(?:png|koro)$/i,''),old=/^((?:OG|RE)([CW])(\d+)(?:-\d+)+)(?=\.|[ _]|$)/i.exec(stem);
+ if(old)return {id:old[1].toUpperCase(),code:old[1].toUpperCase(),series:old[3],kind:old[2].toUpperCase()==='C'?'pokemon':'move',editor:old[1].toLowerCase()+'.koro'};
+ const named=/^((?:OG|RE)_(\d+)(?:-\d+)+)_(.+)$/i.exec(stem);
+ if(!named)return null;
+ const kind=[...file.path].reverse().map(p=>p.normalize('NFKD').replace(/[\u0300-\u036f]/g,'')).find(p=>/^(?:pokemon|moves?)$/i.test(p));
+ if(!kind)return null;
+ return {id:stem,code:named[1].toUpperCase(),series:named[2],kind:/^pokemon$/i.test(kind)?'pokemon':'move',editor:stem.toLowerCase()+'.koro'};
+}
+function evolutionTargets(effect,verb,owner){
+ const escaped=owner.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),pattern=verb==='evolve'?'(?:evolves?|evovles?)':'devolves?';
+ const match=new RegExp('\\b'+pattern+'\\s+(?:(?:it|this pok[eé]mon|'+escaped+')\\s+)?into\\s+(.+?)(?:[.!?;\\n]|$)','i').exec(effect);
+ return match?match[1].split(/,|\bor\b|\band\b/i).map(s=>species(s.trim()).toLowerCase()).filter(Boolean):[];
+}
 // Preserve typed editor fields for battle clients. Numeric hidden defaults
 // must not become printed damage, and facing flags must stay unambiguous.
 export function battleMetadata(d){
@@ -46,28 +62,26 @@ export async function scanCatalogue(reader,saveAsset,progress=()=>{},partialInve
   }
   const year=Number(f.path[0]);if(year!==1997&&year!==2026)return;
   const edition=f.path.find(x=>/^(OGs?|REs?)$/i.test(x))?.slice(0,2).toUpperCase();if(edition!=='OG')return;
-  // Some products have subgroup numbers, e.g. OGW01-1-01. Keep the
-  // entire code so each PNG finds its own editor file and unique move ID.
-  const code=/^((?:OG|RE)[CW]\d+(?:-\d+)+)(?=\.|[ _]|$)/i.exec(f.name)?.[1].toUpperCase();if(!code){warnings.push('Unrecognized card filename: '+f.name);return;}
-  const name=code.toLowerCase()+'.koro',siblings=editors.get(scope(f)+'/'+name)||[];
+  const identity=cardIdentity(f);if(!identity){warnings.push('Unrecognized card filename: '+f.name);return;}
+  const {code}=identity,name=identity.editor,siblings=editors.get(scope(f)+'/'+name)||[];
   const editor=lookup.get(f.path.join('/')+'/'+name)||(siblings.length===1?siblings[0]:null);
   if(!editor){warnings.push((siblings.length>1?'Ambiguous matching .koro: ':'Missing matching .koro: ')+f.name);return;}
   let d;const raw=await reader.read(editor);fingerprints.push(editor.id+':'+await sha256(raw));
   try{d=JSON.parse(decoder.decode(raw));}catch{warnings.push('Unreadable .koro: '+editor.name);return;}
   if(!d.mon_name){warnings.push('Missing Pokémon owner: '+f.name);return;}
-  const owner=String(d.mon_name).trim(),family=species(owner),base={code,year,edition,set:f.path[1]||String(year),type:TYPES[d.type]||'',battle:battleMetadata(d),sourceUrl:'https://drive.google.com/file/d/'+editor.id+'/view',...await art(f)};
-  if(code[2]==='C'){
-   const id=year+'-'+slug(owner)+'-'+code.slice(3).split('-')[0],hp=Number(String(d.hp||'').replace(/\s/g,'0'));
+  const owner=String(d.mon_name).trim(),family=species(owner),base={code,year,edition,set:f.path[1]||String(year),type:TYPES[d.type]||'',battle:battleMetadata(d),sourceModified:Number(f.modified)||0,sourceUrl:'https://drive.google.com/file/d/'+editor.id+'/view',...await art(f)};
+  if(identity.kind==='pokemon'){
+   const id=year+'-'+slug(owner)+'-'+identity.series,hp=Number(String(d.hp||'').replace(/\s/g,'0'));
    if(!Number.isFinite(hp)||hp<=0){warnings.push('Missing HP: '+f.name);return;}
    const variant={...base,name:owner,hp,weakness:d.weakness_visible===false?'None':TYPES[d.weakness]||''};
    let p=mons.get(id);if(!p){p={...variant,id,species:family,form:/^(?:DX\s+)?Surfing Pikachu$/i.test(owner)?'surfing':'',editions:{},moves:[]};mons.set(id,p);}
-   p.editions[edition]=variant;Object.assign(p,variant);
+   if(!p.editions[edition]||(variant.sourceModified||0)>=(p.editions[edition].sourceModified||0)){p.editions[edition]=variant;Object.assign(p,variant);}
   }else{
    const name=String(d.move_name||'').trim();if(!name){warnings.push('Missing move name: '+f.name);return;}
    const orientations={};for(let i=1;i<4;i++){const text=String(d['move_text_'+i]||'').trim();if(!text)continue;const labels=['Standing','Handstand','Back','Down','Sideways (left)','Sideways (right)'].filter((_,j)=>d['move_'+i+'_facing_'+j]);orientations[labels.join(' / ')||'Additional effect '+i]=text;}
-   const effect=String(d.move_text_0||'').trim(),m={...base,id:code,name,owner,species:family,variantKey:code.slice(2),energy:Object.entries(ENERGY).map(([key,symbol])=>('{'+symbol+'}').repeat(Math.max(0,Math.min(99,Number(d[key+'_energy'])||0)))).join(''),damage:String(d.damage||'').trim(),effect,orientations,surfingOnly:/^(?:DX\s+)?Surfing Pikachu$/i.test(owner)};
-   if(/^evolve$/i.test(name)){m.action='evolve';const match=/\bevolves? (?:it |this pok[eé]mon )?into (.+?)(?:\.|$)/i.exec(effect);if(match)m.evolutionTargets=match[1].split(/,|\bor\b|\band\b/).map(x=>species(x.trim()).toLowerCase()).filter(Boolean);}
-   if(/^devolve$/i.test(name)){m.action='devolve';const match=/\bdevolves? (?:this pok[eé]mon )?into (.+?)(?:\.|$)/i.exec(effect);if(match)m.devolutionTargets=[species(match[1]).toLowerCase()];}
+   const effect=String(d.move_text_0||'').trim(),m={...base,id:identity.id,name,owner,species:family,variantKey:identity.id.slice(2),energy:Object.entries(ENERGY).map(([key,symbol])=>('{'+symbol+'}').repeat(Math.max(0,Math.min(99,Number(d[key+'_energy'])||0)))).join(''),damage:String(d.damage||'').trim(),effect,orientations,surfingOnly:/^(?:DX\s+)?Surfing Pikachu(?:\s*\(DX\))?$/i.test(owner)};
+   if(/^evolve$/i.test(name)){m.action='evolve';m.evolutionTargets=evolutionTargets(effect,'evolve',owner);}
+   if(/^devolve$/i.test(name)){m.action='devolve';m.devolutionTargets=evolutionTargets(effect,'devolve',owner);}
    moves.push(m);
   }
   progress({phase:'cards',completed:++completed});
