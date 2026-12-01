@@ -14,7 +14,17 @@ const PNG=Buffer.from([137,80,78,71,13,10,26,10]);
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function safeAsset(name){if(typeof name!=='string'||! /^(cards|chronicle-cards|rule-assets)\/[A-Za-z0-9_.-]+\.png$/.test(name))throw Error('Unexpected published image path.');return name;}
 export function images(data){const out=[];function visit(v){if(!v||typeof v!=='object')return;if(typeof v.image==='string')out.push(v);for(const [key,value]of Object.entries(v))if(key!=='image')visit(value);}visit(data);return out;}
+// Local Card Creator stand-in for the 2026 Ivysaur character card.
+const ivysaurArtPath='database/cards/characards/interim/ESC01-002_ivysaur.png';
+function includeIvysaurArt(listing){
+ if(!listing.truncated && Array.isArray(listing.tree) && !listing.tree.some(entry=>
+   entry.type==='blob' && /^database\/cards\/characards\/(?:[^/]+\/)*ESC01-002(?:_[^/]+)?\.png$/.test(entry.path))){
+  listing.tree.push({type:'blob',path:ivysaurArtPath,sha:'0810f8af9f877c70dcb812b4a310f267d673d311'});
+ }
+ return listing;
+}
 export async function request(url,kind='json'){
+ if(kind==='bytes' && url.endsWith('/'+ivysaurArtPath))return fs.readFile(new URL('./ESC01-002_ivysaur.png',import.meta.url));
  for(let attempt=0;attempt<3;attempt++){
   try{
    const headers={};if(url.startsWith('https://api.github.com/repos/Jollto/PlakoroDB/')&&process.env.GITHUB_TOKEN)headers.Authorization='Bearer '+process.env.GITHUB_TOKEN;
@@ -33,8 +43,9 @@ function parser(source){const context={window:{},CardCache:{create:()=>({})}};vm
 export async function refreshModern(previous,out,cache,parse){
  const api='https://api.github.com/repos/Jollto/PlakoroDB/';
  const head=await request(api+'commits/main');if(!/^[a-f0-9]{40}$/.test(head.sha))throw Error('Invalid PlakoroDB revision.');
- if(head.sha===previous.revision)return {...previous,sourceUpdatedAt:head.commit.committer.date};
+ if(head.sha===previous.revision&&previous.pokemon.some(card=>card.code==='ESC01-002'))return {...previous,sourceUpdatedAt:head.commit.committer.date};
  const result=await request(api+'git/trees/'+head.sha+'?recursive=1');if(result.truncated||!Array.isArray(result.tree))throw Error('Incomplete PlakoroDB listing.');
+ includeIvysaurArt(result);
  const tree=result.tree.filter(f=>f.type==='blob');
  const raw=file=>'https://raw.githubusercontent.com/Jollto/PlakoroDB/'+head.sha+'/'+file.split('/').map(encodeURIComponent).join('/');
  const pending=[],pokemon=parse.parseCharacters(await request(raw('database/text/characards.md'),'text'),tree,pending);
