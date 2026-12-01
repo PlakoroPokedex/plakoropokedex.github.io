@@ -15,16 +15,34 @@ export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function safeAsset(name){if(typeof name!=='string'||! /^(cards|chronicle-cards|rule-assets)\/[A-Za-z0-9_.-]+\.png$/.test(name))throw Error('Unexpected published image path.');return name;}
 export function images(data){const out=[];function visit(v){if(!v||typeof v!=='object')return;if(typeof v.image==='string')out.push(v);for(const [key,value]of Object.entries(v))if(key!=='image')visit(value);}visit(data);return out;}
 // Local Card Creator stand-in for the 2026 Ivysaur character card.
+const ivysaurMoveArt = new Map([
+ ['ESW01-005', '291ec0a19907192f1aa04dcf263cd95231f8982b'],
+ ['ESW01-006', 'ee805ef5a1672c2d188fbe7c3b2349d65400b0e2'],
+ ['ESW01-007', 'e072486ae0c54de0f8deb4706b6867c42347f03c'],
+ ['ESW01-008', '4f90cdb44dcc06536dc2391773df8a130753ad01'],
+]);
 const ivysaurArtPath='database/cards/characards/interim/ESC01-002_ivysaur.png';
 function includeIvysaurArt(listing){
  if(!listing.truncated && Array.isArray(listing.tree) && !listing.tree.some(entry=>
    entry.type==='blob' && /^database\/cards\/characards\/(?:[^/]+\/)*ESC01-002(?:_[^/]+)?\.png$/.test(entry.path))){
-  listing.tree.push({type:'blob',path:ivysaurArtPath,sha:'0810f8af9f877c70dcb812b4a310f267d673d311'});
+  listing.tree.push({type:'blob',path:ivysaurArtPath,sha:'f55562a81e5f549f90681e1f11ce44261764fcd0'});
+ }
+ if(!listing.truncated && Array.isArray(listing.tree)){
+  for(const [code,sha] of ivysaurMoveArt){
+   if(!listing.tree.some(entry=>entry.type==='blob' && entry.path.startsWith('database/cards/wazacards/') && entry.path.endsWith('/'+code+'.png'))){
+    listing.tree.push({type:'blob',path:'database/cards/wazacards/interim/'+code+'.png',sha});
+   }
+  }
  }
  return listing;
 }
 export async function request(url,kind='json'){
  if(kind==='bytes' && url.endsWith('/'+ivysaurArtPath))return fs.readFile(new URL('./ESC01-002_ivysaur.png',import.meta.url));
+ if(kind==='bytes'){
+  const match=/\/database\/cards\/wazacards\/interim\/(ESW01-00[5-8])\.png$/.exec(url);
+  if(match){const code=match[1];return fs.readFile(new URL('./'+code+'.png',import.meta.url));}
+ }
+
  for(let attempt=0;attempt<3;attempt++){
   try{
    const headers={};if(url.startsWith('https://api.github.com/repos/Jollto/PlakoroDB/')&&process.env.GITHUB_TOKEN)headers.Authorization='Bearer '+process.env.GITHUB_TOKEN;
