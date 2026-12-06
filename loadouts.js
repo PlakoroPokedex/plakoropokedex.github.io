@@ -34,7 +34,7 @@ window.Loadouts=(()=>{
   }
   if(changed){save();originalsSaved=true;}
  }
- const isEvolve=m=>m?.action==='evolve'||/^evolve(?:\s|$)/i.test(m?.name||'');
+ const isEvolve=m=>m?.action==='evolve'||/^(?:evolve|evolution chance)(?:[!\s]|$)/i.test(m?.name||'');
  const isDevolve=m=>m?.action==='devolve'||/^devolve(?:\s|$)/i.test(m?.name||'');
  function selected(index,all,s=slot()){const t=s.stages[index],p=all.find(p=>p.id===t?.pokemon);return p?movesFor(p,all,t.edition,true).filter(m=>t.moves.includes(m.id)):[];}
  // Follow the Plakoro cards, not the wider Pokémon evolution tree: Gengar,
